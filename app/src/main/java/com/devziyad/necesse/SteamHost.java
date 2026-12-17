@@ -21,8 +21,9 @@ final class SteamHost {
     /** Returns {subscribed, ready, bytes downloaded, bytes to download}, starting missing downloads. */
     static native long[] checkWorkshop();
 
-    /** UTF-8 lines of "id, subscribed, subscribers, title", tab separated; null if Steam did not answer. */
-    static native byte[] searchWorkshop(String text);
+    /** With subscribedOf a Steam account number, lists that account's subscriptions instead of searching.
+     *  UTF-8 lines of "id, subscribed, subscribers, title", tab separated; null if Steam did not answer. */
+    static native byte[] searchWorkshop(String text, long subscribedOf);
 
     static native void setSubscribed(long item, boolean subscribed);
 

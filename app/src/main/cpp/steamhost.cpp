@@ -141,6 +141,7 @@ struct Workshop {
     bool (*progress)(void *, uint64_t, uint64_t *, uint64_t *) = nullptr;
     bool (*installed)(void *, uint64_t, uint64_t *, char *, uint32_t, uint32_t *) = nullptr;
     void *utils = nullptr;
+    UGCQueryHandle_t (*createUserQuery)(void *, AccountID_t, EUserUGCList, EUGCMatchingUGCType, EUserUGCListSortOrder, AppId_t, AppId_t, uint32_t) = nullptr;
     UGCQueryHandle_t (*createQuery)(void *, EUGCQuery, EUGCMatchingUGCType, AppId_t, AppId_t, uint32_t) = nullptr;
     bool (*setSearchText)(void *, UGCQueryHandle_t, const char *) = nullptr;
     SteamAPICall_t (*sendQuery)(void *, UGCQueryHandle_t) = nullptr;
@@ -175,6 +176,7 @@ const char *openWorkshop() {
             || !find(api, "SteamAPI_ISteamUtils_IsAPICallCompleted", workshop.callCompleted)
             || !find(api, "SteamAPI_ISteamUtils_GetAPICallResult", workshop.callResult)
             || !find(api, "SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage", workshop.createQuery)
+            || !find(api, "SteamAPI_ISteamUGC_CreateQueryUserUGCRequest", workshop.createUserQuery)
             || !find(api, "SteamAPI_ISteamUGC_SetSearchText", workshop.setSearchText)
             || !find(api, "SteamAPI_ISteamUGC_SendQueryUGCRequest", workshop.sendQuery)
             || !find(api, "SteamAPI_ISteamUGC_GetQueryUGCResult", workshop.queryResult)
@@ -191,11 +193,16 @@ const char *openWorkshop() {
 }
 
 /* One line per item: id, subscribed, subscribers, title. False if Steam did not answer. */
-bool searchWorkshop(const char *text, std::string &out) {
-    UGCQueryHandle_t query = workshop.createQuery(workshop.ugc,
-            *text ? k_EUGCQuery_RankedByTextSearch : k_EUGCQuery_RankedByTotalUniqueSubscriptions,
-            k_EUGCMatchingUGCType_Items_ReadyToUse, APP_ID, APP_ID, 1);
-    if (*text) workshop.setSearchText(workshop.ugc, query, text);
+bool searchWorkshop(const char *text, uint32_t subscribedOf, std::string &out) {
+    /* A nonzero account asks for that account's own subscriptions instead of a search. */
+    UGCQueryHandle_t query = subscribedOf
+            ? workshop.createUserQuery(workshop.ugc, subscribedOf, k_EUserUGCList_Subscribed,
+                    k_EUGCMatchingUGCType_Items_ReadyToUse, k_EUserUGCListSortOrder_SubscriptionDateDesc,
+                    APP_ID, APP_ID, 1)
+            : workshop.createQuery(workshop.ugc,
+                    *text ? k_EUGCQuery_RankedByTextSearch : k_EUGCQuery_RankedByTotalUniqueSubscriptions,
+                    k_EUGCMatchingUGCType_Items_ReadyToUse, APP_ID, APP_ID, 1);
+    if (*text && !subscribedOf) workshop.setSearchText(workshop.ugc, query, text);
     SteamAPICall_t call = workshop.sendQuery(workshop.ugc, query);
     bool failed = false, done = false;
     for (int i = 0; i < 300 && !(done = workshop.callCompleted(workshop.utils, call, &failed)); i++) usleep(100000);
@@ -272,10 +279,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_devziyad_necesse_SteamHost_prepareWor
 
 /* UTF-8 bytes rather than a String: titles can hold characters NewStringUTF rejects. Null if it failed. */
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_devziyad_necesse_SteamHost_searchWorkshop(
-        JNIEnv *env, jclass, jstring text) {
+        JNIEnv *env, jclass, jstring text, jlong subscribedOf) {
     const char *chars = env->GetStringUTFChars(text, nullptr);
     std::string out;
-    bool ok = searchWorkshop(chars, out);
+    bool ok = searchWorkshop(chars, static_cast<uint32_t>(subscribedOf), out);
     env->ReleaseStringUTFChars(text, chars);
     if (!ok) return nullptr;
     jbyteArray bytes = env->NewByteArray(out.size());

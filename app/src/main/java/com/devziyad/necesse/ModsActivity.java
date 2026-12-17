@@ -27,7 +27,8 @@ public class ModsActivity extends Activity {
     private final ScheduledExecutorService steam = Executors.newSingleThreadScheduledExecutor();
     private TextView status;
     private EditText search;
-    private Button searchButton;
+    private Button searchButton, myModsButton;
+    private long account;
     private LinearLayout results;
 
     @Override
@@ -60,6 +61,11 @@ public class ModsActivity extends Activity {
         searchButton.setEnabled(false);
         searchButton.setOnClickListener(view -> search());
         row.addView(searchButton);
+        myModsButton = new Button(this);
+        myModsButton.setText("My mods");
+        myModsButton.setEnabled(false);
+        myModsButton.setOnClickListener(view -> showMine());
+        row.addView(myModsButton);
         column.addView(row);
 
         results = new LinearLayout(this);
@@ -82,12 +88,15 @@ public class ModsActivity extends Activity {
 
     private void open() {
         try {
-            SteamHost.start(this, SteamLogin.load(this), false);
+            SteamLogin login = SteamLogin.load(this);
+            account = login.steamId & 0xffffffffL;
+            SteamHost.start(this, login, false);
             String error = SteamHost.openWorkshop();
             if (!error.isEmpty()) throw new IOException("Steam: " + error);
             runOnUiThread(() -> {
                 searchButton.setEnabled(true);
-                search();
+                myModsButton.setEnabled(true);
+                showMine();
             });
             steam.scheduleWithFixedDelay(this::poll, 1, 1, TimeUnit.SECONDS);
         } catch (IOException e) {
@@ -104,16 +113,23 @@ public class ModsActivity extends Activity {
                     ready, total, mods[2] / 1e6, mods[3] / 1e6));
     }
 
+    private void showMine() {
+        search.setText("");
+        query("", account);
+    }
+
     private void search() {
-        if (!searchButton.isEnabled()) return;
-        String text = search.getText().toString().trim();
+        if (searchButton.isEnabled()) query(search.getText().toString().trim(), 0);
+    }
+
+    private void query(String text, long subscribedOf) {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
         results.removeAllViews();
         TextView waiting = new TextView(this);
         waiting.setText("Searching\u2026");
         results.addView(waiting);
         steam.execute(() -> {
-            byte[] found = SteamHost.searchWorkshop(text);
+            byte[] found = SteamHost.searchWorkshop(text, subscribedOf);
             runOnUiThread(() -> list(found));
         });
     }
@@ -123,7 +139,8 @@ public class ModsActivity extends Activity {
         String lines = found == null ? "" : new String(found, StandardCharsets.UTF_8);
         if (lines.isEmpty()) {
             TextView none = new TextView(this);
-            none.setText(found == null ? "Steam did not answer. Try again." : "No mods found.");
+            none.setText(found == null ? "Steam did not answer. Try again."
+                    : "No mods here. Search for one to subscribe.");
             results.addView(none);
             return;
         }
