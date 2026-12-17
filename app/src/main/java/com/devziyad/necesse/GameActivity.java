@@ -188,6 +188,8 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
             if (!getIntent().getBooleanExtra(EXTRA_SELF_TEST, false)) {
                 runOnUiThread(() -> loading.setText("Signing in to Steam…"));
                 SteamHost.start(this, SteamLogin.load(this), true);
+                runOnUiThread(() -> loading.setText("Checking Workshop mods…"));
+                SteamHost.prepareWorkshop();
                 runOnUiThread(() -> loading.setText("Starting Necesse…\nThe first start takes longer."));
             }
 
@@ -200,7 +202,7 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
                 runOnUiThread(this::finish);
                 return;
             }
-            runOnUiThread(() -> loading.setText("Java could not start (code " + result
+            runOnUiThread(() -> loading.setText("Necesse stopped with an error (code " + result
                     + ").\nSee the last log in the launcher."));
         } catch (Exception e) {
             Log.e(TAG, "launch failed", e);
@@ -244,6 +246,11 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         args.add("-Djna.nounpack=true");
         args.add("-Djna.tmpdir=" + tmp);
         if (getIntent().getBooleanExtra(EXTRA_SELF_TEST, false)) args.add("-Dorg.lwjgl.util.Debug=true");
+        // Mods patch the game through a Java agent. Attaching one to a running JVM fails here (Android
+        // keeps SIGQUIT for itself), so load the game's own copy of it from the start.
+        File[] agents = new File(AppFiles.gameDir(this), "lib").listFiles(
+                (dir, name) -> name.startsWith("byte-buddy-agent") && name.endsWith(".jar"));
+        if (agents != null && agents.length > 0) args.add("-javaagent:" + agents[0].getAbsolutePath());
         args.add("-cp");
         if (getIntent().getBooleanExtra(EXTRA_SELF_TEST, false)) {
             args.add(selfTest.getAbsolutePath() + ":lib/lwjgl-3.4.1.jar:lib/lwjgl-glfw-3.4.1.jar"

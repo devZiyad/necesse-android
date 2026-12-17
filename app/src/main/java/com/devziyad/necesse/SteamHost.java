@@ -15,6 +15,9 @@ final class SteamHost {
     /** After start: opens the Steam API for Workshop downloads. Empty means success. */
     static native String openWorkshop();
 
+    /** After start, before the game: gives the client up to 30 s to have subscribed mods ready. */
+    static native void prepareWorkshop();
+
     /** Returns {subscribed, ready, bytes downloaded, bytes to download}, starting missing downloads. */
     static native long[] checkWorkshop();
 

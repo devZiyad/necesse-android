@@ -31,9 +31,11 @@ unzip -oqj "$dl/jna/jna-5.10.0.aar" 'jni/arm64-v8a/libjnidispatch.so' -d "$libs"
 
 mkdir "$work/jre"
 tar -xJf "$dl/jre/jre17-android-arm64.tar.xz" -C "$work/jre"
+python3 -I "$root/tools/patch-jre.py" "$work/jre/lib/libinstrument.so"
 rm -f "$assets/jre.zip"
 (cd "$work/jre" && zip -qr9 "$assets/jre.zip" .)
-sha256sum "$dl/jre/jre17-android-arm64.tar.xz" | cut -c1-16 > "$assets/jre.version"
+# The app unpacks the runtime again when this changes, so a changed patch has to change it too.
+cat "$dl/jre/jre17-android-arm64.tar.xz" "$root/tools/patch-jre.py" | sha256sum | cut -c1-16 > "$assets/jre.version"
 
 # Steam: Valve's own libsteam_api.so from the SDK you downloaded, plus our bridge (steamworks4j-fair/build.sh).
 steam=$root/downloads/steamsdk165/sdk/redistributable_bin/androidarm64/libsteam_api.so

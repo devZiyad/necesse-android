@@ -249,6 +249,27 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_devziyad_necesse_SteamHost_openWor
     return env->NewStringUTF(openWorkshop());
 }
 
+/* The client reads installed mods from disk only once something asks for them, and the game asks once,
+ * at once. So ask first, wait, and close the API again for the game to open. */
+extern "C" JNIEXPORT void JNICALL Java_com_devziyad_necesse_SteamHost_prepareWorkshop(JNIEnv *, jclass) {
+    const char *error = openWorkshop();
+    void (*shutdown)();
+    if (*error || !find(dlopen("libsteam_api.so", RTLD_NOW), "SteamAPI_Shutdown", shutdown)) {
+        LOG("mods not checked: %s", error);
+        return;
+    }
+    int total = 0, ready = 0;
+    uint64_t done = 0, size = 0;
+    for (int i = 0; i < 300; i++) {
+        checkWorkshop(total, ready, done, size);
+        if (ready == total) break;
+        usleep(100000);
+    }
+    LOG("mods: %d of %d ready", ready, total);
+    shutdown();
+    workshop.requested.clear();
+}
+
 /* UTF-8 bytes rather than a String: titles can hold characters NewStringUTF rejects. Null if it failed. */
 extern "C" JNIEXPORT jbyteArray JNICALL Java_com_devziyad_necesse_SteamHost_searchWorkshop(
         JNIEnv *env, jclass, jstring text) {
