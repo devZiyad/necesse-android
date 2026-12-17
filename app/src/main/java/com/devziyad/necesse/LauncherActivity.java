@@ -75,7 +75,7 @@ public class LauncherActivity extends Activity {
         resolutionButton = button(column, "", v -> chooseResolution());
         memoryButton = button(column, "", v -> chooseMemory());
         button(column, "Extra game arguments", v -> editArguments());
-        button(column, "Download Workshop mods", v -> {
+        button(column, "Workshop mods", v -> {
             if (!SteamLogin.exists(this)) signIn();
             else if (gameRunning()) toast("Close the game first");
             else startActivity(new Intent(this, ModsActivity.class));

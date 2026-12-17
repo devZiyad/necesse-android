@@ -9,7 +9,8 @@ import java.nio.file.Files;
 
 /** Signs in Valve's Steam client inside the game process (steamhost.cpp). */
 final class SteamHost {
-    private static native String start(String token, String account, long steamId, String home, String certificates);
+    private static native String start(String token, String account, long steamId, String home, String certificates,
+            boolean online);
 
     /** After start: opens the Steam API for Workshop downloads. Empty means success. */
     static native String openWorkshop();
@@ -17,8 +18,16 @@ final class SteamHost {
     /** Returns {subscribed, ready, bytes downloaded, bytes to download}, starting missing downloads. */
     static native long[] checkWorkshop();
 
-    /** Returns when Steam is ready for the game, or throws with the reason it is not. */
-    static void start(Context context, SteamLogin login) throws IOException {
+    /** UTF-8 lines of "id, subscribed, subscribers, title", tab separated; null if Steam did not answer. */
+    static native byte[] searchWorkshop(String text);
+
+    static native void setSubscribed(long item, boolean subscribed);
+
+    /**
+     * Returns when Steam is ready for the game, or throws with the reason it is not.
+     * With online false, friends see nothing.
+     */
+    static void start(Context context, SteamLogin login, boolean online) throws IOException {
         File home = new File(context.getFilesDir(), "steam");
         home.mkdirs();
         // The client brings its own OpenSSL, which needs the device's root certificates as one file.
@@ -28,7 +37,8 @@ final class SteamHost {
             if (all != null) for (File certificate : all) Files.copy(certificate.toPath(), out);
         }
         System.loadLibrary("steamhost");
-        String error = start(login.token, login.account, login.steamId, home.getPath(), certificates.getPath());
+        String error = start(login.token, login.account, login.steamId, home.getPath(), certificates.getPath(),
+                online);
         if (!error.isEmpty()) throw new IOException("Steam: " + error);
     }
 }

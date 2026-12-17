@@ -12,8 +12,12 @@
 #include <typeinfo>
 #include <unistd.h>
 
+#include <memory>
 #include <set>
+#include <string>
 #include <vector>
+
+#include <steam/steam_api.h> /* types only; the functions are looked up at run time */
 
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "SteamHost", __VA_ARGS__)
 
@@ -54,7 +58,7 @@ template <class F> bool find(void *library, const char *name, F &out) {
 }
 
 /* Returns an empty string on success, otherwise what went wrong. */
-const char *start(const char *token, const char *account, uint64_t steamId) {
+const char *start(const char *token, const char *account, uint64_t steamId, bool online) {
     static char error[256];
     void *client = dlopen("libsteamclient.so", RTLD_NOW | RTLD_GLOBAL);
     if (!client) {
@@ -114,6 +118,7 @@ const char *start(const char *token, const char *account, uint64_t steamId) {
     setenv("SteamAppId", "1169040", 1);
 
     /* A fresh client is offline to friends until told otherwise. */
+    if (!online) return "";
     void *friends = method<void *(*)(void *, int, int)>(engine, ENGINE_GETICLIENTFRIENDS)(engine, user, hostPipe);
     if (friends && strstr(((const std::type_info *) (*static_cast<void ***>(friends))[-1])->name(), "ClientFriends")) {
         method<void (*)(void *, int)>(friends, FRIENDS_SETPERSONASTATE)(friends, PERSONA_ONLINE);
@@ -135,6 +140,17 @@ struct Workshop {
     bool (*download)(void *, uint64_t, bool) = nullptr;
     bool (*progress)(void *, uint64_t, uint64_t *, uint64_t *) = nullptr;
     bool (*installed)(void *, uint64_t, uint64_t *, char *, uint32_t, uint32_t *) = nullptr;
+    void *utils = nullptr;
+    UGCQueryHandle_t (*createQuery)(void *, EUGCQuery, EUGCMatchingUGCType, AppId_t, AppId_t, uint32_t) = nullptr;
+    bool (*setSearchText)(void *, UGCQueryHandle_t, const char *) = nullptr;
+    SteamAPICall_t (*sendQuery)(void *, UGCQueryHandle_t) = nullptr;
+    bool (*callCompleted)(void *, SteamAPICall_t, bool *) = nullptr;
+    bool (*callResult)(void *, SteamAPICall_t, void *, int, int, bool *) = nullptr;
+    bool (*queryResult)(void *, UGCQueryHandle_t, uint32_t, SteamUGCDetails_t *) = nullptr;
+    bool (*queryStatistic)(void *, UGCQueryHandle_t, uint32_t, EItemStatistic, uint64_t *) = nullptr;
+    bool (*releaseQuery)(void *, UGCQueryHandle_t) = nullptr;
+    SteamAPICall_t (*subscribe)(void *, uint64_t) = nullptr;
+    SteamAPICall_t (*unsubscribe)(void *, uint64_t) = nullptr;
     std::set<uint64_t> requested;
 } workshop;
 
@@ -154,10 +170,53 @@ const char *openWorkshop() {
             || !find(api, "SteamAPI_ISteamUGC_GetItemDownloadInfo", workshop.progress)
             || !find(api, "SteamAPI_ISteamUGC_GetItemInstallInfo", workshop.installed))
         return "the Steam API is missing a function";
+    void *(*utils)();
+    if (!find(api, "SteamAPI_SteamUtils_v011", utils)
+            || !find(api, "SteamAPI_ISteamUtils_IsAPICallCompleted", workshop.callCompleted)
+            || !find(api, "SteamAPI_ISteamUtils_GetAPICallResult", workshop.callResult)
+            || !find(api, "SteamAPI_ISteamUGC_CreateQueryAllUGCRequestPage", workshop.createQuery)
+            || !find(api, "SteamAPI_ISteamUGC_SetSearchText", workshop.setSearchText)
+            || !find(api, "SteamAPI_ISteamUGC_SendQueryUGCRequest", workshop.sendQuery)
+            || !find(api, "SteamAPI_ISteamUGC_GetQueryUGCResult", workshop.queryResult)
+            || !find(api, "SteamAPI_ISteamUGC_GetQueryUGCStatistic", workshop.queryStatistic)
+            || !find(api, "SteamAPI_ISteamUGC_ReleaseQueryUGCRequest", workshop.releaseQuery)
+            || !find(api, "SteamAPI_ISteamUGC_SubscribeItem", workshop.subscribe)
+            || !find(api, "SteamAPI_ISteamUGC_UnsubscribeItem", workshop.unsubscribe))
+        return "the Steam API is missing a function";
     static char message[1024];
     if (init(message)) return message;
     workshop.ugc = ugc();
+    workshop.utils = utils();
     return "";
+}
+
+/* One line per item: id, subscribed, subscribers, title. False if Steam did not answer. */
+bool searchWorkshop(const char *text, std::string &out) {
+    UGCQueryHandle_t query = workshop.createQuery(workshop.ugc,
+            *text ? k_EUGCQuery_RankedByTextSearch : k_EUGCQuery_RankedByTotalUniqueSubscriptions,
+            k_EUGCMatchingUGCType_Items_ReadyToUse, APP_ID, APP_ID, 1);
+    if (*text) workshop.setSearchText(workshop.ugc, query, text);
+    SteamAPICall_t call = workshop.sendQuery(workshop.ugc, query);
+    bool failed = false, done = false;
+    for (int i = 0; i < 300 && !(done = workshop.callCompleted(workshop.utils, call, &failed)); i++) usleep(100000);
+    std::unique_ptr<SteamUGCQueryCompleted_t> result(new SteamUGCQueryCompleted_t());
+    bool ok = done && workshop.callResult(workshop.utils, call, result.get(), sizeof *result,
+            SteamUGCQueryCompleted_t::k_iCallback, &failed) && !failed && result->m_eResult == k_EResultOK;
+    std::unique_ptr<SteamUGCDetails_t> item(new SteamUGCDetails_t());
+    for (uint32_t i = 0; ok && i < result->m_unNumResultsReturned; i++) {
+        if (!workshop.queryResult(workshop.ugc, query, i, item.get()) || item->m_eResult != k_EResultOK) continue;
+        uint64_t subscribers = 0;
+        workshop.queryStatistic(workshop.ugc, query, i, k_EItemStatistic_NumSubscriptions, &subscribers);
+        std::string title = item->m_rgchTitle;
+        for (char &c : title)
+            if (c == '\t' || c == '\n') c = ' ';
+        out += std::to_string(item->m_nPublishedFileId) + '\t'
+                + ((workshop.state(workshop.ugc, item->m_nPublishedFileId) & k_EItemStateSubscribed) ? "1\t" : "0\t")
+                + std::to_string(subscribers) + '\t' + title + '\n';
+    }
+    LOG("workshop search: ok=%d, %zu bytes", ok, out.size());
+    workshop.releaseQuery(workshop.ugc, query);
+    return ok;
 }
 
 /* One look at the subscribed items, starting any download not yet asked for. */
@@ -190,6 +249,29 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_devziyad_necesse_SteamHost_openWor
     return env->NewStringUTF(openWorkshop());
 }
 
+/* UTF-8 bytes rather than a String: titles can hold characters NewStringUTF rejects. Null if it failed. */
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_devziyad_necesse_SteamHost_searchWorkshop(
+        JNIEnv *env, jclass, jstring text) {
+    const char *chars = env->GetStringUTFChars(text, nullptr);
+    std::string out;
+    bool ok = searchWorkshop(chars, out);
+    env->ReleaseStringUTFChars(text, chars);
+    if (!ok) return nullptr;
+    jbyteArray bytes = env->NewByteArray(out.size());
+    env->SetByteArrayRegion(bytes, 0, out.size(), reinterpret_cast<const jbyte *>(out.data()));
+    return bytes;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_devziyad_necesse_SteamHost_setSubscribed(
+        JNIEnv *, jclass, jlong item, jboolean subscribed) {
+    if (subscribed) {
+        workshop.subscribe(workshop.ugc, item);
+    } else {
+        workshop.unsubscribe(workshop.ugc, item);
+        workshop.requested.erase(item);
+    }
+}
+
 /* {subscribed, ready, bytes downloaded, bytes to download} */
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_devziyad_necesse_SteamHost_checkWorkshop(JNIEnv *env, jclass) {
     int total = 0, ready = 0;
@@ -202,7 +284,8 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_devziyad_necesse_SteamHost_chec
 }
 
 extern "C" JNIEXPORT jstring JNICALL Java_com_devziyad_necesse_SteamHost_start(
-        JNIEnv *env, jclass, jstring token, jstring account, jlong steamId, jstring home, jstring certificates) {
+        JNIEnv *env, jclass, jstring token, jstring account, jlong steamId, jstring home, jstring certificates,
+        jboolean online) {
     const char *tokenChars = env->GetStringUTFChars(token, nullptr);
     const char *accountChars = env->GetStringUTFChars(account, nullptr);
     const char *homeChars = env->GetStringUTFChars(home, nullptr);
@@ -210,7 +293,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_devziyad_necesse_SteamHost_start(
     /* The client keeps its files under HOME; the game's own HOME is set later, when Java starts. */
     setenv("HOME", homeChars, 1);
     setenv("STEAM_SSL_CERT_FILE", certificateChars, 1);
-    const char *result = start(tokenChars, accountChars, static_cast<uint64_t>(steamId));
+    const char *result = start(tokenChars, accountChars, static_cast<uint64_t>(steamId), online);
     env->ReleaseStringUTFChars(token, tokenChars);
     env->ReleaseStringUTFChars(account, accountChars);
     env->ReleaseStringUTFChars(home, homeChars);

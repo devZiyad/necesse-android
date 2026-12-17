@@ -187,7 +187,7 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
 
             if (!getIntent().getBooleanExtra(EXTRA_SELF_TEST, false)) {
                 runOnUiThread(() -> loading.setText("Signing in to Steam…"));
-                SteamHost.start(this, SteamLogin.load(this));
+                SteamHost.start(this, SteamLogin.load(this), true);
                 runOnUiThread(() -> loading.setText("Starting Necesse…\nThe first start takes longer."));
             }
 

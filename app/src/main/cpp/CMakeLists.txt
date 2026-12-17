@@ -16,4 +16,5 @@ add_library(cutils SHARED cutils_stub.c)
 
 add_library(steamhost SHARED steamhost.cpp)
 target_compile_options(steamhost PRIVATE -Wall -Wextra -fvisibility=hidden)
+target_include_directories(steamhost PRIVATE ${CMAKE_SOURCE_DIR}/../../../../downloads/steamsdk165/sdk/public)
 target_link_libraries(steamhost log dl)
