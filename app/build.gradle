@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.devziyad.necesse'
+    compileSdk 36
+    ndkVersion '29.0.14206865'
+
+    defaultConfig {
+        applicationId 'com.devziyad.necesse'
+        minSdk 30
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
+    }
+
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '4.5.1' } }
+
+    // libadrenotools and the JVM need real files in nativeLibraryDir.
+    // Valve's libraries are packaged untouched: steamhost.cpp depends on that exact build.
+    packaging { jniLibs { useLegacyPackaging true; keepDebugSymbols += ['**/libsteam*.so', '**/libtier0_s.so', '**/libvstdlib_s.so'] } }
+    androidResources { noCompress 'zip' }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

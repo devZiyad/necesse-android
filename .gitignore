@@ -1,0 +1,20 @@
+/downloads/
+/build/
+/app/build/
+/app/.cxx/
+/.gradle/
+/local.properties
+/app/src/main/jniLibs/
+/app/src/main/assets/
+/app/src/main/cpp/third_party/
+/logs/
+/steamworks4j-fair/build/
+/steamworks4j-fair/out/
+__pycache__/
+# never commit: the game, Valve's binaries, signing keys
+*.so
+*.jar
+*.apk
+res.data
+*.keystore
+*.jks
