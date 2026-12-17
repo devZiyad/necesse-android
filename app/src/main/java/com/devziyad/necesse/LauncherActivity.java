@@ -37,9 +37,15 @@ public class LauncherActivity extends Activity {
     private TextView status;
     private Button driverButton, resolutionButton, memoryButton, playButton, steamButton;
 
+    static final String EXTRA_RELAUNCH = "relaunch";
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (getIntent().getBooleanExtra(EXTRA_RELAUNCH, false)) {
+            relaunchWhenGone();
+            return;
+        }
         // Opening the icon while a game runs must return to it, not stack a launcher on top.
         if (!isTaskRoot()) {
             finish();
@@ -148,6 +154,23 @@ public class LauncherActivity extends Activity {
                     .putString("driver", which == 0 ? "" : drivers.get(which - 1).id).apply();
             refresh();
         });
+    }
+
+    /** The game restarted itself: start it again once its old process has ended. */
+    private void relaunchWhenGone() {
+        View blank = new View(this);
+        setContentView(blank);
+        Runnable[] wait = new Runnable[1];
+        int[] tries = {0};
+        wait[0] = () -> {
+            if (gameRunning() && ++tries[0] < 100) {
+                blank.postDelayed(wait[0], 200);
+                return;
+            }
+            startGame(false);
+            finish();
+        };
+        blank.post(wait[0]);
     }
 
     private boolean gameRunning() {

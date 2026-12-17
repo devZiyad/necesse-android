@@ -2,10 +2,12 @@ package com.devziyad.necesse;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Point;
 import android.graphics.SurfaceTexture;
 import android.hardware.input.InputManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.Display;
@@ -38,6 +40,9 @@ import java.util.TimeZone;
 public class GameActivity extends Activity implements TextureView.SurfaceTextureListener, InputManager.InputDeviceListener {
     static final String EXTRA_SELF_TEST = "selfTest";
     static final String EXTRA_LAUNCH_ID = "launchId";
+    /* Made by the game's patched Runtime.exec when the game asks to restart itself. */
+    private static final String RESTART_FILE = "restart";
+    private static final String OPEN_URL_FILE = "open-url";
     private static final String TAG = "Necesse";
     private File selfTest;
 
@@ -81,6 +86,9 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         root.addView(overlay);
         setContentView(root);
         overlay.requestFocus();
+        new File(getFilesDir(), RESTART_FILE).delete();
+        new File(getFilesDir(), OPEN_URL_FILE).delete();
+        overlay.post(openLinks);
 
         NativeBridge.setFirstFrameListener(() -> runOnUiThread(() -> loading.setVisibility(View.GONE)));
 
@@ -95,6 +103,8 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
      */
     private boolean claimLaunch() {
         long id = getIntent().getLongExtra(EXTRA_LAUNCH_ID, 0);
+        // Restarting ends this process; Android then recreates the activity, and that is wanted.
+        if (new File(getFilesDir(), RESTART_FILE).delete()) return id != 0;
         File marker = new File(getFilesDir(), "last-launch");
         String text = Long.toString(id);
         try {
@@ -162,6 +172,28 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /* The game's patched Desktop.browse writes a link to a file. */
+    private final Runnable openLinks = new Runnable() {
+        @Override
+        public void run() {
+            File file = new File(getFilesDir(), OPEN_URL_FILE);
+            if (file.isFile()) {
+                try {
+                    String link = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+                    file.delete();
+                    Uri uri = Uri.parse(link);
+                    String scheme = uri.getScheme();
+                    if ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    else Log.w(TAG, "not opening " + link);
+                } catch (IOException | RuntimeException e) {
+                    Log.w(TAG, "cannot open link", e);
+                }
+            }
+            overlay.postDelayed(this, 300);
+        }
+    };
+
     private void startGame() {
         Thread thread = new Thread(null, this::runGame, "necesse-launch", 8L * 1024 * 1024);
         thread.start();
@@ -197,6 +229,16 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
                     AppFiles.logFile(this).getAbsolutePath(),
                     javaArguments(jre, libs, tmp, prefs), environment(jre, libs, tmp, driver));
             Log.i(TAG, "Java launcher returned " + result);
+            if (result == 0 && new File(getFilesDir(), RESTART_FILE).isFile()) {
+                // The game asked to restart. A JVM cannot start twice in one process, so have the launcher
+                // (which lives in the other process) start a new game once this one is gone.
+                runOnUiThread(() -> {
+                    startActivity(new Intent(this, LauncherActivity.class)
+                            .putExtra(LauncherActivity.EXTRA_RELAUNCH, true));
+                    finish();
+                });
+                return;
+            }
             if (result == 0) {
                 // The game quit. Closing the activity ends this process, Steam client included.
                 runOnUiThread(this::finish);
@@ -236,6 +278,13 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         args.add("-Duser.language=" + Locale.getDefault().getLanguage());
         args.add("-Dos.name=Linux");
         args.add("-Djava.awt.headless=true");
+        // The game restarts itself by running a second Java and opens links through the desktop. Neither
+        // exists here, so two patched classes (tools/build-patches.sh) hand both to this app.
+        File base = new File(jre, "lib/necesse-base.jar"), desktop = new File(jre, "lib/necesse-desktop.jar");
+        if (base.isFile()) args.add("--patch-module=java.base=" + base);
+        if (desktop.isFile()) args.add("--patch-module=java.desktop=" + desktop);
+        args.add("-Dnecesse.restart=" + new File(getFilesDir(), RESTART_FILE));
+        args.add("-Dnecesse.openurl=" + new File(getFilesDir(), OPEN_URL_FILE));
         args.add("-Djava.library.path=" + libs);
         args.add("-Dorg.lwjgl.librarypath=" + libs);
         args.add("-Dorg.lwjgl.glfw.libname=" + libs + "/libglfw.so");
