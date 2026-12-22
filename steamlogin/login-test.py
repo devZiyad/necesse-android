@@ -13,7 +13,8 @@ API = "https://api.steampowered.com/IAuthenticationService/%s/v1/"
 CDN = "https://client-update.steamstatic.com/"
 # Pinned: probe.cpp depends on this exact build's method positions.
 ZIP = "bins_androidarm64_linuxarm64.zip.b83d740e75ef35b3a332102d697871c9a2c7cb50"
-NDK = pathlib.Path.home() / "Android/Sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin"
+SDK = pathlib.Path(os.environ.get("ANDROID_HOME") or pathlib.Path.home() / "Android/Sdk")
+NDK = SDK / "ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin"
 R = "/data/local/tmp/steamprobe"
 
 
