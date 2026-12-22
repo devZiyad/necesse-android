@@ -68,7 +68,8 @@ public class LauncherActivity extends Activity {
         column.addView(status);
 
         playButton = button(column, "Play", v -> {
-            if (SteamLogin.exists(this)) startGame(false);
+            if (GameFiles.running()) toast("Game files are still downloading");
+            else if (SteamLogin.exists(this)) startGame(false);
             else signIn();
         });
         steamButton = button(column, "", v -> {
@@ -85,6 +86,11 @@ public class LauncherActivity extends Activity {
             if (!SteamLogin.exists(this)) signIn();
             else if (gameRunning()) toast("Close the game first");
             else startActivity(new Intent(this, ModsActivity.class));
+        });
+        button(column, "Download or update game files", v -> {
+            if (!SteamLogin.exists(this)) signIn();
+            else if (gameRunning()) toast("Close the game first");
+            else startActivity(new Intent(this, GameFilesActivity.class));
         });
         button(column, "Import game files from zip", v -> pick(PICK_GAME));
         button(column, "Show last log", v -> showLog());
@@ -113,8 +119,13 @@ public class LauncherActivity extends Activity {
     private void refresh() {
         SharedPreferences prefs = AppFiles.prefs(this);
         boolean game = AppFiles.hasGame(this);
-        status.setText(game ? "Game files found."
-                : "Game files missing. Copy Necesse.jar, res.data, lib/ and locale/ to\n"
+        boolean unfinished = game && AppFiles.incomplete(this);
+        if (unfinished) game = false;
+        status.setText(unfinished ? "The last game download did not finish. Open \"Download or update game files\""
+                + " and choose Check for updates."
+                : game ? "Game files found."
+                : "Game files missing. Use \"Download or update game files\" (needs Steam sign-in and a copy of Necesse"
+                + " on your account), or copy Necesse.jar, res.data, lib/ and locale/ to\n"
                 + AppFiles.gameDir(this) + "\nor import a zip of the game folder.");
         playButton.setEnabled(game);
         steamButton.setText(SteamLogin.exists(this) ? "Sign out of Steam" : "Sign in to Steam");

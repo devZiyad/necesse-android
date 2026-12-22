@@ -20,10 +20,29 @@ final class AppFiles {
     static File jreDir(Context c) { return new File(c.getFilesDir(), "jre"); }
     static File driversDir(Context c) { return new File(c.getFilesDir(), "drivers"); }
 
-    static boolean hasGame(Context c) {
-        File game = gameDir(c);
+    static boolean hasGame(Context c) { return hasGameIn(gameDir(c)); }
+
+    static boolean hasGameIn(File game) {
         return new File(game, "Necesse.jar").isFile() && new File(game, "res.data").isFile()
                 && new File(game, "lib").isDirectory();
+    }
+
+    /**
+     * True if a download from Steam was interrupted: the downloader marks the install unverified while it works
+     * and only records the real version at the end. A game imported or copied by hand has no such record.
+     */
+    static boolean incomplete(Context c) {
+        File config = new File(gameDir(c), ".DepotDownloader/depot.config");
+        if (!config.isFile()) return false;
+        try {
+            org.json.JSONObject ids = new org.json.JSONObject(new String(Files.readAllBytes(config.toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8)).getJSONObject("installedManifestIDs");
+            for (java.util.Iterator<String> it = ids.keys(); it.hasNext(); )
+                if (ids.getLong(it.next()) == Long.MAX_VALUE) return true;
+            return false;
+        } catch (IOException | org.json.JSONException e) {
+            return false;
+        }
     }
 
     static SharedPreferences prefs(Context c) {

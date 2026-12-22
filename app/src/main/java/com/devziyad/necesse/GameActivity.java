@@ -208,8 +208,10 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
             tmp.mkdirs();
 
             selfTest = new File(getFilesDir(), "gltest.jar");
-            try (InputStream in = getAssets().open("gltest.jar")) {
-                Files.copy(in, selfTest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            if (getIntent().getBooleanExtra(EXTRA_SELF_TEST, false)) {
+                try (InputStream in = getAssets().open("gltest.jar")) {
+                    Files.copy(in, selfTest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
             }
 
             SharedPreferences prefs = AppFiles.prefs(this);
@@ -327,7 +329,6 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         env.add("LIBGL_DRIVERS_PATH=" + libs);
         env.add("MESA_LOADER_DRIVER_OVERRIDE=zink");
         env.add("GALLIUM_DRIVER=zink");
-        env.add("MESA_DEBUG=1"); // temporary: log rejected GL calls
         env.add("MESA_ANDROID_NO_KMS_SWRAST=1");
         env.add("MESA_GL_VERSION_OVERRIDE=4.6COMPAT");
         env.add("MESA_GLSL_VERSION_OVERRIDE=460");

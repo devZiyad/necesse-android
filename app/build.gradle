@@ -15,7 +15,7 @@ android {
         externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
     }
 
-    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '4.5.1' } }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1+' } }
 
     // libadrenotools and the JVM need real files in nativeLibraryDir.
     // Valve's libraries are packaged untouched: steamhost.cpp depends on that exact build.
@@ -32,4 +32,16 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // Downloads the game from Steam's content servers with the signed-in account (GameFiles.java).
+    implementation 'in.dragonbra:javasteam:1.8.0'
+    implementation 'in.dragonbra:javasteam-depotdownloader:1.8.0'
+    // JavaSteam needs these on the class path but does not declare them.
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.21'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.83'
+    implementation 'org.tukaani:xz:1.11'
+    implementation 'com.github.luben:zstd-jni:1.5.7-6@aar'
 }
