@@ -141,3 +141,7 @@ downloads/                                (gitignored) upstream packages and you
 ## Credits
 
 Necesse is made by Fair Games. This port relies on the work of AngelAuraMC (Amethyst and its OpenJDK builds), LWJGL, Mesa, OpenAL Soft, GLFW, libadrenotools, steamworks4j, JavaSteam and the Turnip driver packagers. Each is under its own license.
+
+## License
+
+The code in this repository is under the [MIT License](LICENSE). That does not cover Necesse, Valve's SDK and Steam client, or the other components the build downloads, which keep their own licenses.
