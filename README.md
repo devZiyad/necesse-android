@@ -110,8 +110,9 @@ The launcher shows "Game files found." once `Necesse.jar`, `res.data` and `lib/`
 1. Open the app. If the status says "Game files found.", continue; otherwise see [Game files](#2-game-files).
 2. Tap **Play**. With no saved login it asks you to sign in to Steam. The login is stored on the device only.
 3. Optional: **Download GPU driver** or **Install GPU driver from zip**, then pick it with the driver button.
-4. **Workshop mods** lists your subscribed mods and can search, subscribe and download.
-5. If something fails, use **Show last log**, or pull it:
+4. The **Renderer** button chooses how OpenGL reaches the GPU. Leave it on **Zink (Vulkan)**, which needs Vulkan 1.2 or the equivalent extensions. **Native OpenGL** uses the device's own desktop OpenGL driver, which only NVIDIA Tegra devices (Nintendo Switch with LineageOS, Shield) may have. It is experimental and has not been confirmed to work yet.
+5. **Workshop mods** lists your subscribed mods and can search, subscribe and download.
+6. If something fails, use **Show last log**, or pull it:
 
    ```sh
    adb pull /sdcard/Android/data/com.devziyad.necesse/files/logs/latest.log
@@ -123,7 +124,7 @@ The launcher shows "Game files found." once `Necesse.jar`, `res.data` and `lib/`
 
 ```
 app/src/main/java/com/devziyad/necesse/   launcher, game activity, driver manager, Steam login, mods screen, touch overlay
-app/src/main/cpp/                         GLFW shim, Vulkan driver loader, JNI bridge, Steam client host
+app/src/main/cpp/                         GLFW shim, Vulkan driver loader, native OpenGL lookup, JNI bridge, Steam client host
 tools/                                    fetch-deps.sh, JRE patches, self-test build
 steamworks4j-fair/                        Steam bridge sources and build script
 steamlogin/                               adb-driven Steam sign-in test

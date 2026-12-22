@@ -2,8 +2,9 @@
  * A GLFW 3.4 implementation for a single Android ANativeWindow.
  *
  * The game's unmodified lwjgl-glfw jar loads this library in place of the desktop
- * libglfw.so. OpenGL contexts are created through Mesa's EGL (Zink), and input
- * arrives from the Android activity through shim_push_event().
+ * libglfw.so. OpenGL contexts are created through Mesa's EGL (Zink) or, if the launcher
+ * says so, the device's own (nativegl.c). Input arrives from the Android activity
+ * through shim_push_event().
  */
 #define _GLFW_BUILD_DLL
 #define GLFW_INCLUDE_NONE
@@ -76,7 +77,7 @@ struct GLFWwindow {
     GLFWdropfun drop_cb;
 };
 
-/* EGL entry points resolved from Mesa's libEGL at glfwInit. */
+/* EGL entry points resolved at glfwInit. */
 static struct {
     EGLDisplay (*GetDisplay)(EGLNativeDisplayType);
     EGLBoolean (*Initialize)(EGLDisplay, EGLint *, EGLint *);
@@ -93,6 +94,7 @@ static struct {
     EGLBoolean (*SwapBuffers)(EGLDisplay, EGLSurface);
     EGLBoolean (*SwapInterval)(EGLDisplay, EGLint);
     EGLint (*GetError)(void);
+    const char *(*QueryString)(EGLDisplay, EGLint);
     __eglMustCastToProperFunctionPointerType (*GetProcAddress)(const char *);
 } egl;
 
@@ -306,6 +308,7 @@ static bool load_egl(void) {
     LOAD(GetConfigAttrib); LOAD(CreateContext); LOAD(DestroyContext); LOAD(CreateWindowSurface);
     LOAD(CreatePbufferSurface); LOAD(DestroySurface); LOAD(MakeCurrent); LOAD(SwapBuffers);
     LOAD(SwapInterval); LOAD(GetError); LOAD(GetProcAddress);
+    LOAD(QueryString);
 #undef LOAD
     return true;
 }
@@ -331,6 +334,13 @@ static EGLConfig choose_config(void) {
         egl.GetConfigAttrib(display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
         egl.GetConfigAttrib(display, configs[i], EGL_SAMPLES, &samples);
         if (visual == WINDOW_FORMAT_RGBX_8888 && samples <= 1) return configs[i];
+    }
+    /* The first config may have more than 8 bits per channel, or multisampling. */
+    for (int i = 0; i < count; i++) {
+        EGLint visual = 0, samples = 0;
+        egl.GetConfigAttrib(display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
+        egl.GetConfigAttrib(display, configs[i], EGL_SAMPLES, &samples);
+        if (visual == WINDOW_FORMAT_RGBA_8888 && samples <= 1) return configs[i];
     }
     return configs[0];
 }
@@ -392,9 +402,16 @@ static bool update_surface(GLFWwindow *w) {
 }
 
 /* Binds w's context. Hidden and backgrounded windows are bound with no surface: Mesa's Android
- * EGL crashes on a pbuffer, asking a window it does not have for its size. */
+ * EGL crashes on a pbuffer, asking a window it does not have for its size. A native driver that
+ * insists on a surface gets a pbuffer, which update_surface() replaces when there is a window. */
 static bool bind_context(GLFWwindow *w) {
-    if (!egl.MakeCurrent(display, w->surface, w->surface, w->context)) return false;
+    if (!egl.MakeCurrent(display, w->surface, w->surface, w->context)) {
+        if (!shim_native_gl() || w->surface != EGL_NO_SURFACE) return false;
+        const EGLint size[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+        w->surface = egl.CreatePbufferSurface(display, w->config, size);
+        if (w->surface == EGL_NO_SURFACE || !egl.MakeCurrent(display, w->surface, w->surface, w->context))
+            return false;
+    }
     if (!w->was_current) w->needs_default_framebuffer = !w->surface_is_window;
     w->was_current = true;
     if (w->needs_default_framebuffer && w->surface_is_window) {
@@ -454,7 +471,8 @@ static void default_hints(void) {
 GLFWAPI int glfwInit(void) {
     if (initialized) return GLFW_TRUE;
     clock_gettime(CLOCK_MONOTONIC, &time_base);
-    if (!shim_setup_vulkan()) {
+    bool native = shim_native_gl();
+    if (!native && !shim_setup_vulkan()) {
         report(GLFW_PLATFORM_ERROR, "Vulkan driver setup failed");
         return GLFW_FALSE;
     }
@@ -462,7 +480,17 @@ GLFWAPI int glfwInit(void) {
     display = egl.GetDisplay(EGL_DEFAULT_DISPLAY);
     if (display == EGL_NO_DISPLAY || !egl.Initialize(display, NULL, NULL)) {
         report(GLFW_PLATFORM_ERROR, "eglInitialize failed: 0x%x", egl.GetError());
+        if (!native) shim_report_vulkan();
         return GLFW_FALSE;
+    }
+    if (native) {
+        LOGI("native OpenGL: EGL %s, %s, APIs: %s", egl.QueryString(display, EGL_VERSION),
+             egl.QueryString(display, EGL_VENDOR), egl.QueryString(display, EGL_CLIENT_APIS));
+        *(void **) &egl.GetProcAddress = shim_driver_get_proc_address();
+        if (!egl.GetProcAddress) {
+            report(GLFW_API_UNAVAILABLE, "cannot reach the device's OpenGL driver");
+            return GLFW_FALSE;
+        }
     }
     if (!egl.BindAPI(EGL_OPENGL_API)) {
         report(GLFW_API_UNAVAILABLE, "desktop OpenGL not available: 0x%x", egl.GetError());
@@ -642,7 +670,7 @@ GLFWAPI GLFWwindow *glfwCreateWindow(int width, int height, const char *title,
     egl.BindAPI(EGL_OPENGL_API);
     w->config = choose_config();
     if (!w->config) {
-        report(GLFW_FORMAT_UNAVAILABLE, "no EGL config: 0x%x", egl.GetError());
+        report(GLFW_FORMAT_UNAVAILABLE, "no EGL config for desktop OpenGL: 0x%x", egl.GetError());
         free(w->title);
         free(w);
         return NULL;
@@ -658,6 +686,10 @@ GLFWAPI GLFWwindow *glfwCreateWindow(int width, int height, const char *title,
         if (hints.profile == GLFW_OPENGL_CORE_PROFILE) {
             attribs[n++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
             attribs[n++] = EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT;
+        } else if (shim_native_gl() && (hints.major > 3 || hints.minor >= 2)) {
+            /* EGL's default is core. Zink is told to be a compatibility context by the environment. */
+            attribs[n++] = EGL_CONTEXT_OPENGL_PROFILE_MASK;
+            attribs[n++] = EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT;
         }
     }
     attribs[n] = EGL_NONE;
@@ -1279,6 +1311,12 @@ GLFWAPI void glfwSwapInterval(int interval) {
 
 GLFWAPI GLFWglproc glfwGetProcAddress(const char *name) {
     return (GLFWglproc) egl.GetProcAddress(name);
+}
+
+/* With native OpenGL, LWJGL loads this library as libGL and asks it for the OpenGL functions. */
+__attribute__((visibility("default"))) void *glXGetProcAddress(const char *name);
+__attribute__((visibility("default"))) void *glXGetProcAddress(const char *name) {
+    return egl.GetProcAddress ? (void *) egl.GetProcAddress(name) : NULL;
 }
 
 GLFWAPI int glfwExtensionSupported(const char *extension) {

@@ -32,10 +32,11 @@ import java.util.function.Consumer;
 public class LauncherActivity extends Activity {
     private static final int PICK_DRIVER = 1, PICK_GAME = 2;
     static final int[] HEIGHTS = {0, 1080, 900, 720, 540};
+    private static final String[] RENDERERS = {"Zink (Vulkan)", "Native OpenGL (NVIDIA Tegra only)"};
     static final int[] MEMORY = {1536, 2048, 3072, 4096};
 
     private TextView status;
-    private Button driverButton, resolutionButton, memoryButton, playButton, steamButton;
+    private Button rendererButton, driverButton, resolutionButton, memoryButton, playButton, steamButton;
 
     static final String EXTRA_RELAUNCH = "relaunch";
 
@@ -76,6 +77,7 @@ public class LauncherActivity extends Activity {
             if (SteamLogin.exists(this)) confirmSignOut();
             else signIn();
         });
+        rendererButton = button(column, "", v -> chooseRenderer());
         driverButton = button(column, "", v -> chooseDriver());
         button(column, "Download GPU driver", v -> chooseSource());
         button(column, "Install GPU driver from zip", v -> pick(PICK_DRIVER));
@@ -130,7 +132,10 @@ public class LauncherActivity extends Activity {
         playButton.setEnabled(game);
         steamButton.setText(SteamLogin.exists(this) ? "Sign out of Steam" : "Sign in to Steam");
         DriverManager.Driver driver = DriverManager.find(this, prefs.getString("driver", ""));
-        driverButton.setText("GPU driver: " + (driver == null ? "System (Qualcomm)" : driver.name));
+        boolean nativeGl = AppFiles.nativeGl(this);
+        rendererButton.setText("Renderer: " + RENDERERS[nativeGl ? 1 : 0]);
+        driverButton.setText("GPU driver: " + (nativeGl || driver == null ? "System" : driver.name));
+        driverButton.setEnabled(!nativeGl); // the choice is a Vulkan driver, for Zink
         int height = prefs.getInt("height", 720);
         resolutionButton.setText("Render resolution: " + (height == 0 ? "Native" : height + "p"));
         memoryButton.setText("Java memory: " + prefs.getInt("memory", 2048) + " MB");
@@ -155,10 +160,17 @@ public class LauncherActivity extends Activity {
                 .show();
     }
 
+    private void chooseRenderer() {
+        list("Renderer", List.of(RENDERERS), which -> {
+            AppFiles.prefs(this).edit().putBoolean("nativeGl", which == 1).apply();
+            refresh();
+        });
+    }
+
     private void chooseDriver() {
         List<DriverManager.Driver> drivers = DriverManager.installed(this);
         List<String> names = new ArrayList<>();
-        names.add("System (Qualcomm)");
+        names.add("System");
         for (DriverManager.Driver driver : drivers) names.add(driver.name);
         list("GPU driver", names, which -> {
             AppFiles.prefs(this).edit()

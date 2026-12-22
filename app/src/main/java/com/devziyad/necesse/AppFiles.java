@@ -45,6 +45,9 @@ final class AppFiles {
         }
     }
 
+    /** The device's own desktop OpenGL instead of Zink on Vulkan. */
+    static boolean nativeGl(Context c) { return prefs(c).getBoolean("nativeGl", false); }
+
     static SharedPreferences prefs(Context c) {
         // MODE_MULTI_PROCESS is not needed: the game process reads once, at start.
         return c.getSharedPreferences("settings", Context.MODE_PRIVATE);

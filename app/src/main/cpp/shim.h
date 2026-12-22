@@ -47,6 +47,12 @@ unsigned char *shim_cursor_image(int *width, int *height, int *xhot, int *yhot);
 
 /* vkload.c: makes Zink use the selected Vulkan driver. Returns false on failure. */
 bool shim_setup_vulkan(void);
+/* Logs what Zink needs and the Vulkan driver lacks: Zink itself fails without a word. */
+void shim_report_vulkan(void);
+
+/* nativegl.c */
+bool shim_native_gl(void); /* the launcher chose the device's own desktop OpenGL */
+void *shim_driver_get_proc_address(void); /* the vendor driver's eglGetProcAddress, or NULL */
 
 /* bridge.c */
 void shim_clipboard_set(const char *text);

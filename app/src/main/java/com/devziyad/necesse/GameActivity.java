@@ -290,7 +290,8 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         args.add("-Djava.library.path=" + libs);
         args.add("-Dorg.lwjgl.librarypath=" + libs);
         args.add("-Dorg.lwjgl.glfw.libname=" + libs + "/libglfw.so");
-        args.add("-Dorg.lwjgl.opengl.libname=" + libs + "/libglxshim.so");
+        args.add("-Dorg.lwjgl.opengl.libname=" + libs
+                + (AppFiles.nativeGl(this) ? "/libglfw.so" : "/libglxshim.so"));
         args.add("-Dorg.lwjgl.openal.libname=" + libs + "/libopenal.so");
         args.add("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + tmp);
         args.add("-Djna.boot.library.path=" + libs);
@@ -324,7 +325,9 @@ public class GameActivity extends Activity implements TextureView.SurfaceTexture
         env.add("JAVA_HOME=" + jre);
         env.add("LD_LIBRARY_PATH=" + jre + "/lib/server:" + jre + "/lib:" + libs);
         env.add("NECESSE_NATIVE_DIR=" + libs);
-        env.add("NECESSE_EGL=" + libs + "/libEGL_mesa.so");
+        boolean nativeGl = AppFiles.nativeGl(this);
+        env.add("NECESSE_NATIVE_GL=" + (nativeGl ? "1" : "0"));
+        env.add("NECESSE_EGL=" + (nativeGl ? "libEGL.so" : libs + "/libEGL_mesa.so"));
         env.add("POJAVEXEC_EGL=" + libs + "/libEGL_mesa.so"); // read by libglxshim
         env.add("LIBGL_DRIVERS_PATH=" + libs);
         env.add("MESA_LOADER_DRIVER_OVERRIDE=zink");
